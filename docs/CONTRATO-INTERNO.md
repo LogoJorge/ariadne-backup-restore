@@ -70,7 +70,7 @@
 
 1. `php -l` en todo `includes/` y `node --check` en `assets/js/admin.js`.
 2. Subir la versión en `ariadne-backup-restore.php` (cabecera **y** `ARIADNE_VERSION`).
-3. Actualizar `README.md` y `/workspace/ariadne-backup-restore/LEEME-DEPLOY.md`.
-4. Regenerar el ZIP desde `/workspace` excluyendo los propios `*.zip` y `*.sha256` de la carpeta, dejarlo en `/workspace/ariadne-backup-restore/` y generar su `.sha256`. Así el paquete no se traga las revisiones anteriores.
+3. Actualizar `README.md` y `LEEME-DEPLOY.md`.
+4. Regenerar el ZIP desde la carpeta raíz del proyecto, excluyendo los propios `*.zip` y `*.sha256`, y generar su `.sha256`. Así el paquete no se traga las revisiones anteriores.
 5. Probar los endpoints nuevos contra el sitio local con WP-CLI o el navegador; **no modificar producción** desde el agente.
 6. Cerrar las pestañas del navegador que apunten a `localhost` antes de entregar, para que el operador no abra la restauración en el sitio equivocado.
