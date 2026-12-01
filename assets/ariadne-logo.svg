@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 72" role="img" aria-label="Ariadne Backup & Restore">
+  <title>Ariadne Backup &amp; Restore</title>
+  <defs>
+    <linearGradient id="hilo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2271b1"/>
+      <stop offset="1" stop-color="#8c2f6b"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke="url(#hilo)" stroke-width="5" stroke-linecap="round">
+    <path d="M18 56 C18 16, 62 16, 62 36 C62 56, 26 56, 26 36 C26 22, 52 24, 52 36"/>
+  </g>
+  <circle cx="52" cy="36" r="5" fill="#8c2f6b"/>
+  <text x="78" y="33" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="700" fill="#1d2327">Ariadne</text>
+  <text x="79" y="53" font-family="Arial, Helvetica, sans-serif" font-size="12" letter-spacing="1.6" fill="#646970">BACKUP &amp; RESTORE</text>
+</svg>

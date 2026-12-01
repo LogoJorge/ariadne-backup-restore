@@ -1,0 +1,8 @@
+# Release archives are attached to GitHub Releases, not committed to source.
+/ariadne-backup-restore-*.zip
+/ariadne-backup-restore-*.zip.sha256
+
+# Local task tracking and backup payloads.
+/estado/
+*.wpbk
+*.wpbk.bak

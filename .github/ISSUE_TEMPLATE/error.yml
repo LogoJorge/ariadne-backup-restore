@@ -1,0 +1,64 @@
+name: Error
+description: Informa de un fallo usando la ficha F-NN correspondiente
+title: "[Error F-NN] "
+labels: ["error"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Los errores no se mezclan con propuestas de funciones.
+        Consulta `docs/PROPUESTA-ERROR.md`. No pegues contraseñas,
+        tokens ni cookies: ocúltalos antes de publicar.
+  - type: input
+    id: ficha
+    attributes:
+      label: Error en F-NN · nombre de la funcionalidad
+      placeholder: F-11 · Restauración por fases
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versión del plugin
+      placeholder: 0.1.7
+    validations:
+      required: true
+  - type: textarea
+    id: esperado
+    attributes:
+      label: Lo que dice el catálogo que debería pasar
+    validations:
+      required: true
+  - type: textarea
+    id: ocurrido
+    attributes:
+      label: Lo que ocurrió
+      description: Comportamiento real, sin interpretaciones.
+    validations:
+      required: true
+  - type: textarea
+    id: reproducir
+    attributes:
+      label: Cómo reproducirlo
+      description: Pasos numerados desde el panel de WP-Admin.
+    validations:
+      required: true
+  - type: textarea
+    id: entorno
+    attributes:
+      label: Entorno
+      description: WP, PHP, hosting compartido o propio, tamaño aproximado del sitio.
+  - type: textarea
+    id: mensaje
+    attributes:
+      label: Mensaje real
+      description: HTTP, estado y texto del error AJAX o del log; nunca «error genérico».
+    validations:
+      required: true
+  - type: textarea
+    id: impacto
+    attributes:
+      label: ¿Afecta a la BD o al paquete?
+      description: Sí/no y por qué.
+    validations:
+      required: true

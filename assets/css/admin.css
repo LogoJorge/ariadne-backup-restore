@@ -1,0 +1,285 @@
+.ariadne-wrap {
+	max-width: 1100px;
+}
+
+.ariadne-brand {
+	margin: 4px 0 10px;
+}
+
+.ariadne-brand img {
+	display: block;
+	max-width: 100%;
+	height: auto;
+}
+
+.ariadne-lead {
+	color: #646970;
+}
+
+.ariadne-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+	gap: 16px;
+	margin-top: 20px;
+}
+
+.ariadne-card {
+	background: #fff;
+	border: 1px solid #c3c4c7;
+	border-radius: 4px;
+	padding: 18px 20px;
+	margin: 16px 0;
+}
+
+.ariadne-card h2 {
+	margin-top: 0;
+	font-size: 15px;
+}
+
+.ariadne-card label {
+	display: block;
+	margin: 8px 0;
+}
+
+.ariadne-card input[type="text"],
+.ariadne-card textarea,
+.ariadne-card select {
+	width: 100%;
+	max-width: 640px;
+}
+
+.ariadne-plugin-list {
+	max-height: 260px;
+	overflow: auto;
+	border: 1px solid #dcdcde;
+	padding: 10px;
+}
+
+.ariadne-plugin-list label {
+	margin: 4px 0;
+}
+
+.ariadne-log {
+	background: #1d2327;
+	color: #e2e8f0;
+	padding: 12px;
+	max-height: 260px;
+	overflow: auto;
+	white-space: pre-wrap;
+}
+
+.ariadne-progress {
+	height: 14px;
+	background: #dcdcde;
+	border-radius: 7px;
+	overflow: hidden;
+	margin: 10px 0;
+}
+
+.ariadne-progress div {
+	height: 100%;
+	width: 0;
+	background: #2271b1;
+	transition: width .2s ease;
+}
+
+.ariadne-progress-text {
+	margin: 4px 0 14px;
+	font-variant-numeric: tabular-nums;
+	color: #1d2327;
+	font-weight: 600;
+}
+
+.ariadne-advanced {
+	margin: 18px 0;
+	border-top: 1px solid #dcdcde;
+	padding-top: 12px;
+}
+
+.ariadne-advanced summary {
+	cursor: pointer;
+	font-weight: 600;
+	color: #2271b1;
+}
+
+.ariadne-direction code {
+	word-break: break-all;
+}
+
+.ariadne-warning {
+	padding: 10px 12px;
+	border-left: 4px solid #dba617;
+	background: #fff8e5;
+	margin: 14px 0;
+}
+
+.ariadne-alert {
+	padding: 10px 14px;
+	margin: 12px 0 16px;
+	border-left: 4px solid #2271b1;
+	background: #f0f6fc;
+}
+
+.ariadne-alert ul {
+	margin: 6px 0 6px 18px;
+}
+
+.ariadne-alert-error {
+	border-left-color: #d63638;
+	background: #fcf0f1;
+}
+
+.ariadne-alert-ok {
+	border-left-color: #00a32a;
+	background: #effaf1;
+}
+
+.ariadne-ok {
+	color: #007a1b;
+	font-weight: 600;
+}
+
+.ariadne-bad {
+	color: #b32d2e;
+	font-weight: 700;
+}
+
+.ariadne-neutral {
+	color: #646970;
+	font-weight: 600;
+}
+
+.ariadne-config-message {
+	min-height: 20px;
+	font-weight: 600;
+}
+
+.ariadne-config-error {
+	color: #b32d2e;
+}
+
+.ariadne-info-table th,
+.ariadne-info-table td {
+	padding: 6px 10px;
+	vertical-align: top;
+}
+
+.ariadne-info-table code {
+	word-break: break-all;
+}
+
+.ariadne-direction-summary {
+	line-height: 1.9;
+}
+
+.ariadne-direction-summary code {
+	word-break: break-all;
+}
+
+.ariadne-log-link {
+	margin-top: 12px;
+}
+
+.ariadne-log-link .disabled {
+	pointer-events: none;
+	opacity: 0.5;
+}
+
+.ariadne-package-table td,
+.ariadne-package-table th {
+	padding: 7px 10px;
+	vertical-align: middle;
+}
+
+.ariadne-package-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 10px 0;
+	border-bottom: 1px solid #dcdcde;
+}
+
+.ariadne-package-row:last-child {
+	border-bottom: 0;
+}
+
+.ariadne-package-info {
+	min-width: 0;
+	line-height: 1.7;
+}
+
+.ariadne-package-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+}
+
+.ariadne-check {
+	vertical-align: -3px;
+	font-size: 18px;
+	width: 18px;
+	height: 18px;
+}
+
+.ariadne-check-ok {
+	color: #007a1b;
+}
+
+.ariadne-check-bad {
+	color: #b32d2e;
+}
+
+.ariadne-check-neutral {
+	color: #787c82;
+}
+
+.ariadne-check-label {
+	font-weight: 600;
+}
+
+.ariadne-check-detail {
+	color: #b32d2e;
+}
+
+.ariadne-package-meta {
+	color: #646970;
+}
+
+.ariadne-package-hash {
+	display: inline-block;
+	max-width: 100%;
+	word-break: break-all;
+	color: #646970;
+	font-size: 11px;
+}
+
+.ariadne-slot {
+	display: inline-block;
+	padding: 2px 8px;
+	border-radius: 3px;
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.ariadne-slot-current {
+	background: #effaf1;
+	color: #007a1b;
+}
+
+.ariadne-slot-bak {
+	background: #f0f6fc;
+	color: #2271b1;
+}
+
+.ariadne-cleanup-message {
+	min-height: 20px;
+	font-weight: 600;
+	color: #007a1b;
+}
+
+.ariadne-cleanup-message.ariadne-config-error {
+	color: #b32d2e;
+}

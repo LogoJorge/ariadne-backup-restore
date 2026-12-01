@@ -1,0 +1,82 @@
+name: Nueva funcionalidad
+description: Propón una función con la misma ficha que docs/FUNCIONALIDADES.md
+title: "[F-NN] "
+labels: ["propuesta", "funcionalidad"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reutiliza los nombres de campo de una ficha vigente de
+        `docs/FUNCIONALIDADES.md`. El ID `F-NN` no se reutiliza.
+        Consulta primero `docs/PROPUESTA-FUNCION.md`.
+  - type: input
+    id: id
+    attributes:
+      label: ID propuesto
+      placeholder: F-22
+    validations:
+      required: true
+  - type: input
+    id: nombre
+    attributes:
+      label: Nombre de la función
+    validations:
+      required: true
+  - type: textarea
+    id: problema
+    attributes:
+      label: Problema que resuelve
+      description: Un caso concreto, mejor que una idea general.
+    validations:
+      required: true
+  - type: textarea
+    id: comportamiento
+    attributes:
+      label: Comportamiento propuesto
+      description: Qué ve y qué hace el usuario, paso a paso.
+    validations:
+      required: true
+  - type: textarea
+    id: entradas
+    attributes:
+      label: Entradas / controles
+  - type: textarea
+    id: reglas
+    attributes:
+      label: Reglas y límites
+      description: Umbrales, AND/OR, exclusiones y qué NO debe hacer.
+    validations:
+      required: true
+  - type: textarea
+    id: salidas
+    attributes:
+      label: Salidas / efectos
+  - type: textarea
+    id: afectadas
+    attributes:
+      label: Fichas afectadas
+      placeholder: F-01, F-05
+  - type: textarea
+    id: compatibilidad
+    attributes:
+      label: Compatibilidad
+      description: ¿Cambia el formato .wpbk? ¿Rompe paquetes o restauraciones antiguas?
+    validations:
+      required: true
+  - type: textarea
+    id: alternativas
+    attributes:
+      label: Alternativas descartadas
+  - type: textarea
+    id: prueba
+    attributes:
+      label: Prueba de aceptación propuesta
+    validations:
+      required: true
+  - type: checkboxes
+    id: licencia
+    attributes:
+      label: Licencia
+      options:
+        - label: Acepto que la contribución se publica bajo licencia GNU GPL-2.0-or-later.
+          required: true
