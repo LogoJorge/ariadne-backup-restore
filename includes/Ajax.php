@@ -87,8 +87,9 @@ final class Ajax {
 	}
 
 	/**
-	 * Descarga binaria sin Content-Length: evita ERR_INVALID_RESPONSE cuando
-	 * el servidor comprime la respuesta o hay salida previa en el buffer.
+	 * Descarga binaria con soporte de HEAD, Content-Length y Range/206.
+	 * El soporte de rangos permite reanudar y usar varios hilos con un gestor
+	 * de descargas (cada hilo pide un tramo con `Range: bytes=inicio-fin`).
 	 *
 	 * @param string $path
 	 * @param string $filename
@@ -100,24 +101,93 @@ final class Ajax {
 			wp_die( esc_html__( 'Archivo no encontrado.', 'ariadne-backup-restore' ) );
 		}
 
+		$handle = @fopen( $path, 'rb' );
+		if ( false === $handle ) {
+			wp_die( esc_html__( 'No se pudo abrir el archivo para descargar.', 'ariadne-backup-restore' ) );
+		}
+		$size = (int) filesize( $path );
+
 		while ( ob_get_level() > 0 ) {
 			@ob_end_clean();
 		}
 		ignore_user_abort( true );
 		@set_time_limit( 0 );
+		@ini_set( 'zlib.output_compression', '0' );
+		if ( function_exists( 'apache_setenv' ) ) {
+			@apache_setenv( 'no-gzip', '1' );
+		}
 
 		nocache_headers();
 		header( 'X-Content-Type-Options: nosniff' );
+		header( 'Accept-Ranges: bytes' );
 		header( 'Content-Type: ' . $content_type );
-		header( 'Content-Disposition: attachment; filename="' . $filename . '"' );
+		header( 'Content-Disposition: attachment; filename="' . str_replace( array( '"', "\r", "\n" ), '', (string) $filename ) . '"' );
 		header( 'Content-Transfer-Encoding: binary' );
 		header( 'Cache-Control: public, must-revalidate, max-age=0' );
 
-		$handle = @fopen( $path, 'rb' );
-		if ( false === $handle ) {
-			wp_die( esc_html__( 'No se pudo abrir el archivo para descargar.', 'ariadne-backup-restore' ) );
+		$start   = 0;
+		$end     = $size - 1;
+		$range   = isset( $_SERVER['HTTP_RANGE'] ) ? trim( (string) $_SERVER['HTTP_RANGE'] ) : '';
+		if ( '' !== $range && 0 === stripos( $range, 'bytes=' ) && false === strpos( $range, ',' ) ) {
+			$spec = trim( substr( $range, 6 ) );
+			if ( preg_match( '/^(\d*)-(\d*)$/', $spec, $m ) ) {
+				$has_start = '' !== $m[1];
+				$has_end   = '' !== $m[2];
+				if ( $has_start && $has_end ) {
+					$start = (int) $m[1];
+					$end   = (int) $m[2];
+				} elseif ( $has_start ) {
+					$start = (int) $m[1];
+					$end   = $size - 1;
+				} elseif ( $has_end ) {
+					$suffix = (int) $m[2];
+					if ( $suffix > 0 ) {
+						$start = max( 0, $size - $suffix );
+						$end   = $size - 1;
+					} else {
+						$start = 0;
+						$end   = -1;
+					}
+				}
+				if ( $start > $end || $start >= $size || $end < 0 ) {
+					while ( ob_get_level() > 0 ) {
+						@ob_end_clean();
+					}
+					header( 'HTTP/1.1 416 Range Not Satisfiable', true, 416 );
+					header( 'Content-Range: bytes */' . $size );
+					fclose( $handle );
+					exit;
+				}
+				if ( $end >= $size ) {
+					$end = $size - 1;
+				}
+				header( 'HTTP/1.1 206 Partial Content', true, 206 );
+				header( 'Content-Range: bytes ' . $start . '-' . $end . '/' . $size );
+			}
 		}
-		fpassthru( $handle );
+
+		$length = max( 0, $end - $start + 1 );
+		header( 'Content-Length: ' . $length );
+		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( (string) $_SERVER['REQUEST_METHOD'] ) : 'GET';
+		if ( 'HEAD' === $method ) {
+			fclose( $handle );
+			exit;
+		}
+
+		if ( 0 !== fseek( $handle, $start ) ) {
+			fclose( $handle );
+			exit;
+		}
+		$remaining = $length;
+		while ( $remaining > 0 && ! feof( $handle ) && ! connection_aborted() ) {
+			$chunk = fread( $handle, (int) min( 1048576, $remaining ) );
+			if ( false === $chunk || '' === $chunk ) {
+				break;
+			}
+			echo $chunk; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- descarga binaria del paquete.
+			flush();
+			$remaining -= strlen( $chunk );
+		}
 		fclose( $handle );
 		exit;
 	}
@@ -195,6 +265,13 @@ final class Ajax {
 			wp_send_json_error( array( 'message' => $result['error'], 'phase' => $result['phase'] ?? '' ) );
 		}
 
+		if ( ! empty( $result['package'] ) ) {
+			$download_url = $this->package_download_url( $operation_id );
+			if ( '' !== $download_url ) {
+				$result['download_url'] = $download_url;
+			}
+		}
+
 		wp_send_json_success( $result );
 	}
 
@@ -226,20 +303,54 @@ final class Ajax {
 				'stats'              => $result['stats'],
 				'manifest'           => $result['manifest'],
 				'excluded_archives'  => $result['excluded_archives'] ?? array(),
+				'download_url'       => $this->package_download_url( $result['operation_id'] ),
 			)
 		);
 	}
 
-	public function ariadne_download_package() {
-		if ( ! current_user_can( 'bk_manage_backups' ) ) {
-			wp_die( esc_html__( 'Permisos insuficientes.', 'ariadne-backup-restore' ) );
+	/**
+	 * URL temporal firmada para descargar un paquete sin depender de la cookie
+	 * de WordPress. Permite que un gestor multi-hilo (FDM, aria2c) abra varias
+	 * conexiones y reanude con Range. Expira a las 24 horas y sirve solo ese
+	 * paquete dentro del directorio privado.
+	 *
+	 * @param string $operation_id
+	 * @return string
+	 */
+	public function package_download_url( $operation_id ) {
+		$operation = sanitize_key( (string) $operation_id );
+		if ( '' === $operation ) {
+			return '';
 		}
-		if ( ! wp_verify_nonce( (string) ( $_REQUEST['nonce'] ?? '' ), 'ariadne_download' ) ) {
-			wp_die( esc_html__( 'Nonce inválido.', 'ariadne-backup-restore' ) );
-		}
-
-		$operation = sanitize_key( (string) ( $_REQUEST['id'] ?? '' ) );
 		$state = StateStore::instance()->get( $operation );
+		if ( null === $state || empty( $state['package'] ) || ! in_array( (string) ( $state['kind'] ?? '' ), array( 'export', 'restore' ), true ) ) {
+			return '';
+		}
+		$package = $this->resolve_private_package( $state['package'] );
+		if ( is_wp_error( $package ) || ! is_readable( $package ) ) {
+			return '';
+		}
+		$filename = sanitize_file_name( (string) ( $state['filename'] ?? basename( $package ) ) );
+		if ( '' === $filename ) {
+			$filename = basename( $package );
+		}
+		$expires   = time() + DAY_IN_SECONDS;
+		$signature = hash_hmac( 'sha256', $operation . '|' . $filename . '|' . $expires, wp_salt( 'auth' ) );
+		return add_query_arg(
+			array(
+				'action'    => 'ariadne_download_package',
+				'id'        => $operation,
+				'filename'  => $filename,
+				'expires'   => $expires,
+				'signature' => $signature,
+			),
+			admin_url( 'admin-post.php' )
+		);
+	}
+
+	public function ariadne_download_package() {
+		$operation = sanitize_key( (string) ( $_REQUEST['id'] ?? '' ) );
+		$state     = '' !== $operation ? StateStore::instance()->get( $operation ) : null;
 		if ( null === $state || empty( $state['package'] ) || ! in_array( (string) ( $state['kind'] ?? '' ), array( 'export', 'restore' ), true ) ) {
 			wp_die( esc_html__( 'Paquete no encontrado.', 'ariadne-backup-restore' ) );
 		}
@@ -250,7 +361,27 @@ final class Ajax {
 			wp_die( esc_html__( 'Paquete no encontrado.', 'ariadne-backup-restore' ) );
 		}
 
-		$filename = sanitize_file_name( (string) ( $_REQUEST['filename'] ?? 'paquete.wpbk' ) );
+		$filename = sanitize_file_name( (string) ( $_REQUEST['filename'] ?? ( $state['filename'] ?? basename( $package ) ) ) );
+		if ( '' === $filename ) {
+			$filename = basename( $package );
+		}
+
+		$authorized = false;
+		if ( current_user_can( 'bk_manage_backups' ) && wp_verify_nonce( (string) ( $_REQUEST['nonce'] ?? '' ), 'ariadne_download' ) ) {
+			$authorized = true;
+		} elseif ( ! empty( $_REQUEST['signature'] ) && ! empty( $_REQUEST['expires'] ) ) {
+			$expires = (int) $_REQUEST['expires'];
+			if ( $expires >= time() ) {
+				$expected = hash_hmac( 'sha256', $operation . '|' . $filename . '|' . $expires, wp_salt( 'auth' ) );
+				if ( hash_equals( $expected, (string) $_REQUEST['signature'] ) ) {
+					$authorized = true;
+				}
+			}
+		}
+		if ( ! $authorized ) {
+			wp_die( esc_html__( 'Permisos insuficientes o enlace de descarga caducado.', 'ariadne-backup-restore' ), '', array( 'response' => 403 ) );
+		}
+
 		$this->stream_file( $package, $filename );
 	}
 

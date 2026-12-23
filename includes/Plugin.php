@@ -29,6 +29,10 @@ final class Plugin {
 		SvgDisplay::instance()->register();
 
 		add_action( 'admin_post_ariadne_download_package', array( Ajax::instance(), 'ariadne_download_package' ) );
+		// La URL firmada temporal permite descargar sin cookie de sesión para
+		// gestores multi-hilo (FDM, aria2c); la firma y caducidad se validan
+		// dentro del propio manejador.
+		add_action( 'admin_post_nopriv_ariadne_download_package', array( Ajax::instance(), 'ariadne_download_package' ) );
 		add_action( 'admin_post_ariadne_download_user_ini', array( Ajax::instance(), 'ariadne_download_user_ini' ) );
 		add_action( 'admin_post_ariadne_download_log', array( Ajax::instance(), 'ariadne_download_log' ) );
 	}
@@ -208,6 +212,7 @@ final class Plugin {
 					'too_big'    => __( 'El archivo supera upload_max_filesize. Ajusta cPanel antes de subirlo.', 'ariadne-backup-restore' ),
 					'account_space_short' => __( 'El archivo supera el espacio libre real de la cuenta indicado en Ajustes. Libera espacio antes de subirlo.', 'ariadne-backup-restore' ),
 					'download_log' => __( 'Descargar log', 'ariadne-backup-restore' ),
+					'download_note' => __( 'Enlace temporal válido 24 h. Admite reanudación y descarga por rangos (varios hilos con FDM, aria2c u otro gestor).', 'ariadne-backup-restore' ),
 					'retrying'   => __( 'Reintentando la subida…', 'ariadne-backup-restore' ),
 					'source_unknown' => __( 'Se detectará al analizar el archivo', 'ariadne-backup-restore' ),
 					'copied'     => __( 'Valores copiados al portapapeles.', 'ariadne-backup-restore' ),

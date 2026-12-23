@@ -1,6 +1,6 @@
 # Catálogo de funcionalidades de Ariadne Backup & Restore
 
-**Versión de referencia:** 0.1.7 · **Actualizado:** 2026-11-26.
+**Versión de referencia:** 0.2.0 · **Actualizado:** 2026-12-22.
 
 Este es el inventario de lo que el plugin **ya hace**. Es la fuente de verdad para
 proponer cambios: cualquier persona puede copiar una ficha, cambiar el `F-NN` y
@@ -8,7 +8,7 @@ rellenarla con `docs/PROPUESTA-FUNCION.md`. No hace falta inventar un formato nu
 
 ## Convenciones
 
-- Los ID `F-NN` **nunca se reutilizan**. El próximo libre es `F-22` (F-17 a F-21 están reservados al backlog).
+- Los ID `F-NN` **nunca se reutilizan**. El próximo libre es `F-23` (F-17 a F-21 están reservados al backlog).
 - **Estado:** `vigente` (implementada), `propuesta` (pendiente de aceptar), `descartada` (con motivo).
 - **Desde:** primera versión que la incluyó. Si cambia el comportamiento, se añade «→ 0.1.x».
 - **Código:** archivo principal. No sustituye a `docs/CONTRATO-INTERNO.md`, que manda en caso de duda.
@@ -34,6 +34,7 @@ rellenarla con `docs/PROPUESTA-FUNCION.md`. No hace falta inventar un formato nu
 | F-14 | Log de progreso con desplazamiento automático | vigente | 0.1.6 |
 | F-15 | Compatibilidad SVG de solo visualización | vigente | 0.1.0 |
 | F-16 | Herramientas: verificar, diagnosticar y refactorizar prefijo | vigente | 0.1.0 |
+| F-22 | Descarga reanudable/multihilo con Range y URL temporal firmada | vigente | 0.2.0 |
 | F-17 | Mezcla de usuarios (`merge`) | propuesta | — |
 | F-18 | Adapters FTP/SFTP | propuesta | — |
 | F-19 | Programación de backups | propuesta | — |
@@ -88,14 +89,14 @@ rellenarla con `docs/PROPUESTA-FUNCION.md`. No hace falta inventar un formato nu
 
 ### F-05 · Exportación SQL con prefijo neutro e importación por bloques
 
-- **Estado:** vigente · **Desde:** 0.1.0 · **Código:** `includes/DatabaseExporter.php`
-- **Problema:** el prefijo de origen no puede imponerse al destino; un volcado entero no cabe en una petición.
-- **Comportamiento:** el SQL se guarda comprimido con `__BKPREFIX__` y se importa en lotes.
+- **Estado:** vigente · **Desde:** 0.1.0 → 0.2.0 · **Código:** `includes/DatabaseExporter.php`
+- **Problema:** el prefijo de origen no puede imponerse al destino; un volcado entero no cabe en una petición y cargar una tabla completa en memoria agota el `memory_limit` en sitios con `postmeta`/`posts` grandes.
+- **Comportamiento:** el SQL se guarda comprimido con `__BKPREFIX__` y se importa en lotes. Desde 0.2.0 la exportación lee cada tabla por bloques de 500 filas: usa la clave primaria de una sola columna (`WHERE pk > ? ORDER BY pk LIMIT N`) o `LIMIT/OFFSET` si no existe; las vistas del prefijo se omiten y se cuentan en `stats.views_skipped`.
 - **Entradas:** tablas excluidas y prefijo declarado al exportar.
-- **Reglas:** el `CREATE TABLE` sustituye solo el prefijo, nunca el nombre completo; la lectura de `database.sql.gz` llega hasta `gzeof()`.
-- **Salidas:** `database.sql.gz` y estadísticas de tablas/filas/bytes.
+- **Reglas:** el `CREATE TABLE` sustituye solo el prefijo, nunca el nombre completo; la lectura de `database.sql.gz` llega hasta `gzeof()`. Los valores con `%` se escapan con `%s` y se restaura el `%` literal con `remove_placeholder_escape()` (el SQL no pasa por el filtro `query` de WordPress).
+- **Salidas:** `database.sql.gz` y estadísticas de tablas/filas/bytes/vistas omitidas.
 - **Relacionadas:** F-01, F-06, F-11.
-- **Prueba de aceptación:** restaurar en un sitio con prefijo distinto y verificar que no aparecen tablas duplicadas.
+- **Prueba de aceptación:** exportar una base con `postmeta` de ~156 MB con pico de memoria bajo (~148 MB medidos), reimportar en una BD temporal con el mismo número de tablas y filas, y verificar que no quedan marcadores `{hash}` de `wpdb::prepare()` en `post_name` ni URLs.
 
 ### F-06 · Sincronización de `wp-config.php` con copia y reversión
 
@@ -217,3 +218,15 @@ rellenarla con `docs/PROPUESTA-FUNCION.md`. No hace falta inventar un formato nu
 - **Salidas:** informe de verificación, diagnóstico y vista previa.
 - **Relacionadas:** F-01, F-09.
 - **Prueba de aceptación:** verificar un paquete válido e inválido; la herramienta de prefijo no modifica nada.
+
+### F-22 · Descarga reanudable/multihilo con Range y URL temporal firmada
+
+- **Estado:** vigente · **Desde:** 0.2.0 · **Código:** `includes/Ajax.php`, `includes/Plugin.php`, `assets/js/admin.js`
+- **Problema:** en hostings con límite de velocidad por conexión, una descarga de una sola conexión tarda horas; FDM/aria2c necesitan `Range` y una URL que puedan usar sin la cookie del navegador.
+- **Comportamiento:** `Ajax::stream_file()` responde `HEAD`, `Accept-Ranges: bytes`, `Content-Length` cuando el SAPI lo permite, `Range` de un tramo con `206 Partial Content`, `Content-Range`, sufijo `bytes=-N` y `416 Range Not Satisfiable`. El enlace de cada paquete es una URL temporal firmada (24 h) con HMAC-SHA256 sobre `id|filename|expires` usando `wp_salt('auth')`; se registra `admin_post_nopriv_ariadne_download_package`. El panel muestra el enlace y una nota; el flujo con sesión y nonce sigue vigente.
+- **Entradas:** `operation_id`, nombre de archivo, `expires` y `signature` (o sesión + nonce).
+- **Reglas:** solo se sirven archivos `.wpbk` dentro de `ariadne-private/` validados con `realpath()`; la firma caduca a las 24 h y no autoriza otros paquetes. No se añaden rutas públicas ni se expone el directorio privado.
+- **Salidas:** descarga completa o parcial con respuesta 206/416/403; el paquete descargado conserva el SHA-256.
+- **Relacionadas:** F-01, F-02, F-09, F-10.
+- **Prueba de aceptación:** `HEAD` 200, GET completo con SHA-256 igual, `Range: bytes=0-99` → 206 con 100 bytes correctos, `Range: bytes=-100` correcto, rango fuera de tamaño → 416, sin firma o firma alterada → 403, y reconstrucción con 4 rangos paralelos idéntica al archivo original.
+

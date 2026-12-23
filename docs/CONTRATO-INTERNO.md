@@ -31,7 +31,7 @@
 6. `.maintenance` se activa solo durante el lote y se retira antes de responder; si no, `admin-ajax.php` devuelve 503 y el bucle se frena.
 7. `rollback` comprueba primero que existen las tablas `old_` y solo entonces borra las `target`; devuelve también el `wp-config.php` original si se cambió. Después de revertir, **Limpiar** queda desactivado: las `old_` son la única copia.
 8. `cleanup` borra el `.wpbk` solo si `package_owned = 1` (subida nueva). Los paquetes detectados (`package_owned = 0`) son compartidos: nunca se borran al limpiar.
-9. Las descargas por `admin-post.php` solo sirven para paquetes creados por el plugin dentro de `ariadne-private/`; se valida con `realpath()`.
+9. Las descargas por `admin-post.php` solo sirven para paquetes creados por el plugin dentro de `ariadne-private/`; se valida con `realpath()`. `stream_file()` soporta `Range`/`206` y `416`, y las URLs temporales firmadas (HMAC-SHA256 de `id|filename|expires` con `wp_salt('auth')`, caducidad 24 h) se validan en `ariadne_download_package`; `admin_post_nopriv_ariadne_download_package` existe solo para ese caso.
 
 ## 4. Paquetes `.wpbk`
 
@@ -45,7 +45,7 @@
 
 ## 5. Prefijo y usuarios
 
-- Exportación: SQL con `__BKPREFIX__`. Restauración: `prefix_target` elegido en el panel.
+- Exportación: SQL con `__BKPREFIX__`. Restauración: `prefix_target` elegido en el panel. `DatabaseExporter` lee por bloques (PK única o `LIMIT/OFFSET`), omite vistas y restaura el `%` literal que `wpdb::prepare()` protege con un hash temporal.
 - La casilla «Actualizar wp-config.php automáticamente» viene marcada. Si el prefijo elegido no coincide con `$table_prefix`, la sincronización se hace **justo antes de la primera fase `sql`**, nunca en `preflight`: si `preserve` falla, el prefijo sigue siendo el original y las tablas `*_old_*` siguen intactas. Se guarda copia en `ariadne-private/` y `Revertir` la devuelve.
 - Si no coincide y la casilla está sin marcar, tanto el análisis como el motor **se detienen** con el motivo. Nunca se inicia una restauración que dejaría WordPress en el instalador.
 - Las tablas anteriores se preservan desde `prefix_current` (el prefijo real anterior), no desde `prefix_target`.

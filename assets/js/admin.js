@@ -221,15 +221,19 @@
 		$('#ariadne-btn-export').prop('disabled', true);
 
 		function finish(d) {
-			var url = ARIADNE.admin_post + '?action=ariadne_download_package'
+			var url = d.download_url || (ARIADNE.admin_post + '?action=ariadne_download_package'
 				+ '&id=' + encodeURIComponent(d.operation_id)
 				+ '&filename=' + encodeURIComponent(d.filename || 'paquete.wpbk')
-				+ '&nonce=' + encodeURIComponent(ARIADNE.download_nonce);
+				+ '&nonce=' + encodeURIComponent(ARIADNE.download_nonce));
 
 			var $result = $('#ariadne-export-result');
 			$result.prop('hidden', false).empty();
 			$result.append('<h2>' + ARIADNE.i18n.done + '</h2>');
-			$result.append('<p><a class="button button-primary" href="' + url + '">Descargar ' + $('<div>').text(d.filename || 'paquete.wpbk').html() + '</a></p>');
+			var $download = $('<a class="button button-primary"></a>')
+				.attr('href', url)
+				.text('Descargar ' + (d.filename || 'paquete.wpbk'));
+			$result.append($('<p></p>').append($download));
+			$result.append($('<p class="description"></p>').text(ARIADNE.i18n.download_note));
 			$result.append('<p><a class="button" href="' + downloadUrl('ariadne_download_log', {
 				id: d.operation_id,
 				nonce: ARIADNE.download_nonce
@@ -244,6 +248,9 @@
 			$details.append($('<li></li>').text('Tablas: ' + (stats.tables || 0)));
 			$details.append($('<li></li>').text('Filas: ' + (stats.rows || 0)));
 			$details.append($('<li></li>').text('SQL gzip: ' + (stats.bytes || 0) + ' bytes'));
+			if (stats.views_skipped) {
+				$details.append($('<li></li>').text('Vistas SQL omitidas: ' + stats.views_skipped));
+			}
 			if (d.excluded_archives && d.excluded_archives.count) {
 				$details.append($('<li></li>').text(
 					ARIADNE.i18n.excluded_archives + ' ' + d.excluded_archives.count

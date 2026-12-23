@@ -4,6 +4,17 @@ Formato: versión → fecha → qué cambió y qué fichas del catálogo afecta.
 El SHA-256 se distribuye en el archivo `.sha256` junto al ZIP; no se copia en este registro porque el changelog también forma parte del paquete.
 Los ID `F-NN` remiten a `docs/FUNCIONALIDADES.md`.
 
+## 0.2.0 — 2026-12-22
+
+**Exportación SQL por bloques y descarga reanudable/multihilo (F-05, F-22).**
+
+- `DatabaseExporter` lee las tablas por bloques de 500 filas con clave primaria de una columna (`WHERE pk > ? ORDER BY pk LIMIT N`) o `LIMIT/OFFSET` cuando no hay PK única. Evita cargar `postmeta`/`posts` completos en memoria; prueba real con ~76.000 filas de `postmeta` y pico de ~148 MB, reimportada con conteos idénticos en una BD temporal.
+- Se omiten las vistas del prefijo (`SHOW FULL TABLES`) y se informa `views_skipped` en las estadísticas; antes se intentaba exportarlas como tablas con DDL vacío.
+- Se corrige el escape de valores con `%`: `wpdb::prepare()` los protege con un hash temporal que el filtro `query` restaura al ejecutar; como el volcado se escribe directo, ahora se llama a `remove_placeholder_escape()` para no corromper `post_name`, URLs o serializados.
+- `Ajax::stream_file()` añade `Accept-Ranges`, `Content-Length`, `HEAD`, `Range`/`206`, sufijo `bytes=-N` y `416`; el panel muestra una URL temporal firmada de 24 h para FDM/aria2c (multi-hilo y reanudación) y conserva el flujo con sesión + nonce.
+- Se registra `admin_post_nopriv_ariadne_download_package`; la firma HMAC-SHA256 cubre `id|filename|expires` con `wp_salt('auth')` y solo sirve paquetes dentro de `ariadne-private/`.
+- Verificado: exportación + importación temporal, `HEAD`/GET/Range/sufijo/416/403 y reconstrucción con 4 rangos paralelos por SHA-256; `php -l` y `node --check` OK.
+
 ## 0.1.7 — 2026-11-26
 
 **Exclusión automática de paquetes comprimidos grandes (F-04).**
