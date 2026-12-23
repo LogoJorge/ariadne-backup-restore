@@ -1,8 +1,8 @@
-# Deploy de Ariadne Backup & Restore 0.2.0
+# Deploy de Ariadne Backup & Restore 0.2.1
 
 **Ubicación:** el código fuente y la documentación viven en el repositorio. Los ZIP instalables y sus `.sha256` se distribuyen como archivos de cada [versión de GitHub](https://github.com/LogoJorge/ariadne-backup-restore/releases).
 
-Paquete instalable para probar **producción → localhost** y **localhost → producción**; **usa la revisión 0.2.0**.
+Paquete instalable para probar **producción → localhost** y **localhost → producción**; **usa la revisión 0.2.1**.
 
 Descarga el ZIP de la versión elegida en GitHub Releases. El ZIP contiene la carpeta `ariadne-backup-restore/`, lista para subir desde **Plugins → Añadir nuevo → Subir plugin** (o **Reemplazar la versión actual**).
 
@@ -20,6 +20,12 @@ confiables. Ariadne crea un `.htaccess` en `wp-content/ariadne-private/`, pero
 Nginx no lo interpreta: en Nginx, configura una denegación de acceso a esa ruta
 en el servidor antes de usar el plugin. Si no tienes acceso a esa configuración,
 no guardes paquetes sensibles en ese directorio.
+
+## Novedades de 0.2.1
+
+- Importador SQL con `.sql` plano temporal (sin gzseek O(n²)), parser con comentarios/comillas dobles y sentencias >2 MB sin truncado silencioso.
+- Extracción Zip Slip validada, opciones congeladas en el bucle sin sesión, descargas privadas sin caché, prefijo/rollback reforzados y `keep` por lotes.
+- `LICENSE` estándar GPL, `.htaccess` Apache 2.2/2.4, `uninstall.php`, CI y ZIP limpio.
 
 ## Novedades de 0.2.0
 

@@ -1,0 +1,11 @@
+# Copyright (C) 2026 Ariadne
+# This file is distributed under the same license as the Ariadne Backup & Restore plugin.
+msgid ""
+msgstr ""
+"Project-Id-Version: Ariadne Backup & Restore 0.2.1\n"
+"Report-Msgid-Bugs-To: https://github.com/LogoJorge/ariadne-backup-restore/issues\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language-Team: Spanish\n"
+"X-Domain: ariadne-backup-restore\n"

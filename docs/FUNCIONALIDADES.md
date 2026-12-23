@@ -1,6 +1,6 @@
 # Catálogo de funcionalidades de Ariadne Backup & Restore
 
-**Versión de referencia:** 0.2.0 · **Actualizado:** 2026-12-22.
+**Versión de referencia:** 0.2.1 · **Actualizado:** 2026-12-22.
 
 Este es el inventario de lo que el plugin **ya hace**. Es la fuente de verdad para
 proponer cambios: cualquier persona puede copiar una ficha, cambiar el `F-NN` y
@@ -8,7 +8,7 @@ rellenarla con `docs/PROPUESTA-FUNCION.md`. No hace falta inventar un formato nu
 
 ## Convenciones
 
-- Los ID `F-NN` **nunca se reutilizan**. El próximo libre es `F-23` (F-17 a F-21 están reservados al backlog).
+- Los ID `F-NN` **nunca se reutilizan**. El próximo libre es `F-24` (F-17 a F-21 están reservados al backlog).
 - **Estado:** `vigente` (implementada), `propuesta` (pendiente de aceptar), `descartada` (con motivo).
 - **Desde:** primera versión que la incluyó. Si cambia el comportamiento, se añade «→ 0.1.x».
 - **Código:** archivo principal. No sustituye a `docs/CONTRATO-INTERNO.md`, que manda en caso de duda.
@@ -35,6 +35,7 @@ rellenarla con `docs/PROPUESTA-FUNCION.md`. No hace falta inventar un formato nu
 | F-15 | Compatibilidad SVG de solo visualización | vigente | 0.1.0 |
 | F-16 | Herramientas: verificar, diagnosticar y refactorizar prefijo | vigente | 0.1.0 |
 | F-22 | Descarga reanudable/multihilo con Range y URL temporal firmada | vigente | 0.2.0 |
+| F-23 | Importación SQL en streaming y extracción segura de paquetes | vigente | 0.2.1 |
 | F-17 | Mezcla de usuarios (`merge`) | propuesta | — |
 | F-18 | Adapters FTP/SFTP | propuesta | — |
 | F-19 | Programación de backups | propuesta | — |
@@ -89,14 +90,14 @@ rellenarla con `docs/PROPUESTA-FUNCION.md`. No hace falta inventar un formato nu
 
 ### F-05 · Exportación SQL con prefijo neutro e importación por bloques
 
-- **Estado:** vigente · **Desde:** 0.1.0 → 0.2.0 · **Código:** `includes/DatabaseExporter.php`
+- **Estado:** vigente · **Desde:** 0.1.0 → 0.2.0 → 0.2.1 · **Código:** `includes/DatabaseExporter.php`, `includes/RestoreEngine.php`
 - **Problema:** el prefijo de origen no puede imponerse al destino; un volcado entero no cabe en una petición y cargar una tabla completa en memoria agota el `memory_limit` en sitios con `postmeta`/`posts` grandes.
-- **Comportamiento:** el SQL se guarda comprimido con `__BKPREFIX__` y se importa en lotes. Desde 0.2.0 la exportación lee cada tabla por bloques de 500 filas: usa la clave primaria de una sola columna (`WHERE pk > ? ORDER BY pk LIMIT N`) o `LIMIT/OFFSET` si no existe; las vistas del prefijo se omiten y se cuentan en `stats.views_skipped`.
+- **Comportamiento:** el SQL se guarda comprimido con `__BKPREFIX__` y se importa en lotes. Desde 0.2.0 la exportación lee cada tabla por bloques de 500 filas (clave primaria de una columna o `LIMIT/OFFSET`); las vistas se omiten y se cuentan en `stats.views_skipped`. Desde 0.2.1 el `.sql.gz` se descomprime una vez a un `.sql` plano temporal (se borra al terminar) para usar `fseek()` O(1) por lote; el separador respeta comentarios `--`/`#`/`/* */`, ``, `""`, backticks dobles y `\\`; si una sentencia supera 2 MB se sigue leyendo hasta completarla (error explícito a partir de 64 MB, nunca truncado silencioso) y `done` se decide por EOF.
 - **Entradas:** tablas excluidas y prefijo declarado al exportar.
 - **Reglas:** el `CREATE TABLE` sustituye solo el prefijo, nunca el nombre completo; la lectura de `database.sql.gz` llega hasta `gzeof()`. Los valores con `%` se escapan con `%s` y se restaura el `%` literal con `remove_placeholder_escape()` (el SQL no pasa por el filtro `query` de WordPress).
 - **Salidas:** `database.sql.gz` y estadísticas de tablas/filas/bytes/vistas omitidas.
 - **Relacionadas:** F-01, F-06, F-11.
-- **Prueba de aceptación:** exportar una base con `postmeta` de ~156 MB con pico de memoria bajo (~148 MB medidos), reimportar en una BD temporal con el mismo número de tablas y filas, y verificar que no quedan marcadores `{hash}` de `wpdb::prepare()` en `post_name` ni URLs.
+- **Prueba de aceptación:** exportar una base con `postmeta` de ~156 MB con pico de memoria bajo (~148 MB medidos), reimportar en una BD temporal con el mismo número de tablas y filas, verificar que no quedan marcadores `{hash}` de `wpdb::prepare()`, e importar una sentencia de 2,5 MB con comentarios `;` y comillas `''` sin truncar.
 
 ### F-06 · Sincronización de `wp-config.php` con copia y reversión
 
@@ -162,7 +163,7 @@ rellenarla con `docs/PROPUESTA-FUNCION.md`. No hace falta inventar un formato nu
 - **Reglas:** `phase_allowed()` solo admite la fase guardada o la siguiente; **Reanudar** pregunta al servidor. `.maintenance` solo durante cada lote. `rollback` comprueba primero las tablas `old_`. `cleanup` borra el paquete solo si `package_owned = 1`. Token con caducidad de 24 h.
 - **Salidas:** sitio restaurado, tablas `*_old_*` para rollback y operación limpia tras confirmación.
 - **Relacionadas:** F-05, F-06, F-07, F-08, F-09.
-- **Prueba de aceptación:** cortar el polling, pulsar **Reanudar**, terminar y verificar `verify` antes de `done`.
+- **Prueba de aceptación:** cortar el polling, pulsar **Reanudar**, terminar y verificar `verify` antes de `done`. Desde 0.2.1: `rollback()` restaura `wp-config.php` antes de tocar tablas, verifica el conteo de tablas renombradas, la fase `prefix` consulta `{$target}options` y el bucle sin sesión usa solo las opciones guardadas (token con caducidad futura obligatoria).
 
 ### F-12 · Panel de `php.ini`, cuota real y ajustes
 
@@ -221,12 +222,20 @@ rellenarla con `docs/PROPUESTA-FUNCION.md`. No hace falta inventar un formato nu
 
 ### F-22 · Descarga reanudable/multihilo con Range y URL temporal firmada
 
-- **Estado:** vigente · **Desde:** 0.2.0 · **Código:** `includes/Ajax.php`, `includes/Plugin.php`, `assets/js/admin.js`
+- **Estado:** vigente · **Desde:** 0.2.0 → 0.2.1 · **Código:** `includes/Ajax.php`, `includes/Plugin.php`, `assets/js/admin.js`
 - **Problema:** en hostings con límite de velocidad por conexión, una descarga de una sola conexión tarda horas; FDM/aria2c necesitan `Range` y una URL que puedan usar sin la cookie del navegador.
 - **Comportamiento:** `Ajax::stream_file()` responde `HEAD`, `Accept-Ranges: bytes`, `Content-Length` cuando el SAPI lo permite, `Range` de un tramo con `206 Partial Content`, `Content-Range`, sufijo `bytes=-N` y `416 Range Not Satisfiable`. El enlace de cada paquete es una URL temporal firmada (24 h) con HMAC-SHA256 sobre `id|filename|expires` usando `wp_salt('auth')`; se registra `admin_post_nopriv_ariadne_download_package`. El panel muestra el enlace y una nota; el flujo con sesión y nonce sigue vigente.
 - **Entradas:** `operation_id`, nombre de archivo, `expires` y `signature` (o sesión + nonce).
-- **Reglas:** solo se sirven archivos `.wpbk` dentro de `ariadne-private/` validados con `realpath()`; la firma caduca a las 24 h y no autoriza otros paquetes. No se añaden rutas públicas ni se expone el directorio privado.
+- **Reglas:** solo se sirven archivos `.wpbk` dentro de `ariadne-private/` validados con `realpath()`; la firma caduca a las 24 h y no autoriza otros paquetes. El nombre de la cabecera sale del estado (se ignora `filename` de la URL) y la respuesta usa `Cache-Control: private, no-store, no-cache, must-revalidate`. No se añaden rutas públicas ni se expone el directorio privado.
 - **Salidas:** descarga completa o parcial con respuesta 206/416/403; el paquete descargado conserva el SHA-256.
 - **Relacionadas:** F-01, F-02, F-09, F-10.
 - **Prueba de aceptación:** `HEAD` 200, GET completo con SHA-256 igual, `Range: bytes=0-99` → 206 con 100 bytes correctos, `Range: bytes=-100` correcto, rango fuera de tamaño → 416, sin firma o firma alterada → 403, y reconstrucción con 4 rangos paralelos idéntica al archivo original.
+
+### F-23 · Importación SQL en streaming y extracción segura de paquetes
+
+- **Estado:** vigente · **Desde:** 0.2.1 · **Código:** `includes/RestoreEngine.php`, `includes/SafeZip.php`, `includes/Ajax.php`, `includes/UrlRewriter.php`
+- **Problema:** sentencias SQL >2 MB se truncaban en silencio; `gzseek()` era O(n²) en restauraciones grandes; un `.wpbk` manipulado podía escribir fuera del directorio privado (Zip Slip); el bucle sin sesión aceptaba opciones del POST; descargas privadas con `Cache-Control: public`.
+- **Comportamiento:** descompresión única a `.sql` plano con `fseek()`; parser con comentarios y comillas escapadas; lectura ampliada hasta completar sentencia (máximo 64 MB); `SafeZip` valida `../`, rutas absolutas, NUL y symlinks antes de `extractTo()`; opciones guardadas en la ruta token; `prefix`/`rollback` coherentes; `keep` por lotes; descargas privadas sin caché.
+- **Reglas:** cualquier extracción de `.wpbk` pasa por `SafeZip::extract()`; las operaciones sin sesión usan únicamente `state['options']`; las respuestas de paquetes/logs nunca son cacheables públicamente.
+- **Prueba de aceptación:** sentencia de 2,5 MB + comentarios/`''` importada completa, `.sql` plano eliminado; ZIP con `../`, absoluto o symlink rechazado; ZIP legítimo extraído; URL firmada con `Range` 206 y cabeceras privadas; `php -l` y `node --check` OK.
 

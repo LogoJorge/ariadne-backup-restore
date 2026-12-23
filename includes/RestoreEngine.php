@@ -253,7 +253,7 @@ final class RestoreEngine {
 			case 'prefix':
 				$orphans = $wpdb->get_var(
 					$wpdb->prepare(
-						"SELECT COUNT(*) FROM `{$wpdb->options}` WHERE option_name LIKE %s",
+						"SELECT COUNT(*) FROM `{$target}options` WHERE option_name LIKE %s",
 						$wpdb->esc_like( ARIADNE_PREFIX_TOKEN ) . '%'
 					)
 				);
@@ -408,6 +408,56 @@ final class RestoreEngine {
 	}
 
 	/**
+	 * Decomprime database.sql.gz a un .sql plano una sola vez y lo devuelve.
+	 * Leer el .gz con gzseek() en cada lote descomprime desde el inicio una y
+	 * otra vez (O(n²)); el archivo plano permite fseek() O(1) por lote.
+	 *
+	 * @param string $file
+	 * @return string|\WP_Error
+	 */
+	private function ensure_plain_sql( $file ) {
+		if ( '.gz' !== substr( $file, -3 ) ) {
+			return $file;
+		}
+		$plain = substr( $file, 0, -3 );
+		if ( is_file( $plain ) && filesize( $plain ) > 0 ) {
+			return $plain;
+		}
+		$gz = @gzopen( $file, 'rb' );
+		if ( false === $gz ) {
+			return new \WP_Error( 'ariadne_no_sql', __( 'No se encontró database.sql.gz en el paquete.', 'ariadne-backup-restore' ) );
+		}
+		$tmp = $plain . '.tmp';
+		$out = @fopen( $tmp, 'wb' );
+		if ( false === $out ) {
+			gzclose( $gz );
+			return new \WP_Error( 'ariadne_sql_plain', __( 'No se pudo preparar el SQL plano para importar.', 'ariadne-backup-restore' ) );
+		}
+		$ok = true;
+		while ( ! gzeof( $gz ) ) {
+			$chunk = gzread( $gz, 1048576 );
+			if ( false === $chunk ) {
+				$ok = false;
+				break;
+			}
+			if ( '' === $chunk ) {
+				continue;
+			}
+			if ( false === fwrite( $out, $chunk ) ) {
+				$ok = false;
+				break;
+			}
+		}
+		gzclose( $gz );
+		fclose( $out );
+		if ( ! $ok || ! @rename( $tmp, $plain ) ) {
+			@unlink( $tmp );
+			return new \WP_Error( 'ariadne_sql_plain', __( 'No se pudo preparar el SQL plano para importar.', 'ariadne-backup-restore' ) );
+		}
+		return $plain;
+	}
+
+	/**
 	 * @param string $file
 	 * @param int    $offset
 	 * @param string $target_prefix
@@ -416,33 +466,60 @@ final class RestoreEngine {
 	private function import_sql_chunk( $file, $offset, $target_prefix ) {
 		global $wpdb;
 
-		$gz = @gzopen( $file, 'rb' );
-		if ( false === $gz ) {
-			return new \WP_Error( 'ariadne_no_sql', __( 'No se encontró database.sql.gz en el paquete.', 'ariadne-backup-restore' ) );
+		$plain = $this->ensure_plain_sql( $file );
+		if ( is_wp_error( $plain ) ) {
+			return $plain;
 		}
 
-		if ( $offset > 0 ) {
-			gzseek( $gz, $offset );
+		$handle = @fopen( $plain, 'rb' );
+		if ( false === $handle ) {
+			return new \WP_Error( 'ariadne_no_sql', __( 'No se encontró database.sql.gz en el paquete.', 'ariadne-backup-restore' ) );
+		}
+		if ( $offset > 0 && 0 !== fseek( $handle, $offset ) ) {
+			fclose( $handle );
+			return new \WP_Error( 'ariadne_sql_seek', __( 'No se pudo continuar la importación SQL.', 'ariadne-backup-restore' ) );
 		}
 
 		$buffer = '';
-		$remaining = self::BATCH_BYTES;
-		while ( $remaining > 0 && ! gzeof( $gz ) ) {
-			$chunk = gzread( $gz, min( $remaining, 262144 ) );
-			if ( false === $chunk || '' === $chunk ) {
+		$eof    = false;
+		$target = self::BATCH_BYTES;
+		$statements = array();
+		while ( true ) {
+			while ( ! $eof && strlen( $buffer ) < $target ) {
+				$chunk = fread( $handle, 262144 );
+				if ( false === $chunk || '' === $chunk ) {
+					$eof = true;
+					break;
+				}
+				$buffer .= $chunk;
+				if ( feof( $handle ) ) {
+					$eof = true;
+				}
+			}
+			$statements = $this->split_statements( $buffer, $offset, $eof );
+			if ( ! empty( $statements ) || $eof ) {
 				break;
 			}
-			$buffer .= $chunk;
-			$remaining -= strlen( $chunk );
+			// Ninguna sentencia completa en el primer bloque (p. ej. una
+			// sentencia de más de 2 MB): leer más antes de decidir.
+			$target += self::BATCH_BYTES;
+			if ( $target > 64 * 1024 * 1024 ) {
+				fclose( $handle );
+				return new \WP_Error( 'ariadne_sql_too_big', __( 'Una sentencia SQL individual supera el límite de 64 MB; no se puede importar de forma segura.', 'ariadne-backup-restore' ) );
+			}
 		}
-		gzclose( $gz );
+		fclose( $handle );
 
-		$statements = $this->split_statements( $buffer, $offset );
 		if ( empty( $statements ) ) {
+			$done = $eof;
+			if ( $done && $plain !== $file && is_file( $plain ) ) {
+				@unlink( $plain );
+			}
 			return array(
-				'offset'  => $offset,
-				'done'    => $remaining > 0 ? false : true,
-				'mensaje' => __( 'Fin del SQL.', 'ariadne-backup-restore' ),
+				'offset'   => $offset,
+				'executed' => 0,
+				'done'     => $done,
+				'mensaje'  => $done ? __( 'Fin del SQL.', 'ariadne-backup-restore' ) : __( 'Sin sentencias completas en este lote.', 'ariadne-backup-restore' ),
 			);
 		}
 
@@ -460,38 +537,68 @@ final class RestoreEngine {
 			$offset = $statement['end'];
 		}
 
+		if ( $eof && $plain !== $file && is_file( $plain ) ) {
+			@unlink( $plain );
+		}
+
 		return array(
-			'offset'  => $offset,
-			'executed'=> $executed,
-			'done'    => strlen( $buffer ) < self::BATCH_BYTES,
-			'mensaje' => sprintf( __( 'Ejecutadas %d sentencias.', 'ariadne-backup-restore' ), $executed ),
+			'offset'   => $offset,
+			'executed' => $executed,
+			'done'     => $eof,
+			'mensaje'  => sprintf( __( 'Ejecutadas %d sentencias.', 'ariadne-backup-restore' ), $executed ),
 		);
 	}
 
 	/**
+	 * Separa sentencias SQL respetando cadenas, comillas escapadas ('' y \\'),
+	 * identificadores con backticks y comentarios de línea o de bloque. Si
+	 * $eof es true, incluye el resto final aunque no termine en punto y coma.
+	 *
 	 * @param string $buffer
+	 * @param int    $offset
+	 * @param bool   $eof
 	 * @return array
 	 */
-	private function split_statements( $buffer, $offset = 0 ) {
+	private function split_statements( $buffer, $offset = 0, $eof = false ) {
 		$out = array();
 		$start = 0;
 		$len = strlen( $buffer );
 		$quote = null;
 		$escape = false;
+		$line_comment = false;
+		$block_comment = false;
 
 		for ( $i = 0; $i < $len; $i++ ) {
 			$ch = $buffer[ $i ];
+			$next = $i + 1 < $len ? $buffer[ $i + 1 ] : '';
 
+			if ( $line_comment ) {
+				if ( "\n" === $ch || "\r" === $ch ) {
+					$line_comment = false;
+				}
+				continue;
+			}
+			if ( $block_comment ) {
+				if ( '*' === $ch && '/' === $next ) {
+					$block_comment = false;
+					$i++;
+				}
+				continue;
+			}
 			if ( $escape ) {
 				$escape = false;
 				continue;
 			}
-			if ( '\\' === $ch ) {
-				$escape = true;
-				continue;
-			}
 			if ( null !== $quote ) {
+				if ( '`' !== $quote && '\\' === $ch ) {
+					$escape = true;
+					continue;
+				}
 				if ( $ch === $quote ) {
+					if ( $next === $quote ) {
+						$i++;
+						continue;
+					}
 					$quote = null;
 				}
 				continue;
@@ -500,16 +607,53 @@ final class RestoreEngine {
 				$quote = $ch;
 				continue;
 			}
+			if ( '-' === $ch && '-' === $next ) {
+				$third = $i + 2 < $len ? $buffer[ $i + 2 ] : '';
+				if ( '' === $third || ctype_space( $third ) ) {
+					$line_comment = true;
+					$i++;
+					continue;
+				}
+			}
+			if ( '#' === $ch ) {
+				$line_comment = true;
+				continue;
+			}
+			if ( '/' === $ch && '*' === $next ) {
+				$block_comment = true;
+				$i++;
+				continue;
+			}
 			if ( ';' === $ch ) {
 				$sql = substr( $buffer, $start, $i - $start + 1 );
-				if ( '' !== trim( $sql ) ) {
+				if ( $this->has_sql_content( $sql ) ) {
 					$out[] = array( 'sql' => $sql, 'end' => $offset + $i + 1 );
 				}
 				$start = $i + 1;
 			}
 		}
 
+		if ( $eof && $start < $len ) {
+			$tail = substr( $buffer, $start );
+			if ( $this->has_sql_content( $tail ) ) {
+				$out[] = array( 'sql' => $tail, 'end' => $offset + $len );
+			}
+		}
+
 		return $out;
+	}
+
+	/**
+	 * Indica si una cadena contiene SQL real y no solo espacios/comentarios.
+	 *
+	 * @param string $sql
+	 * @return bool
+	 */
+	private function has_sql_content( $sql ) {
+		$clean = preg_replace( '/\/\*.*?\*\//s', '', (string) $sql );
+		$clean = preg_replace( '/--[^\r\n]*/', '', (string) $clean );
+		$clean = preg_replace( '/#[^\r\n]*/', '', (string) $clean );
+		return '' !== trim( (string) $clean );
 	}
 
 	/**
@@ -643,26 +787,35 @@ final class RestoreEngine {
 
 		$remapped = 0;
 		$orphans  = 0;
-		$posts = $wpdb->get_results( "SELECT ID, post_author FROM `{$target}posts`", ARRAY_A );
+		$posts    = (array) $wpdb->get_results( "SELECT ID, post_author FROM `{$target}posts`", ARRAY_A );
+		$target_users = array();
+		foreach ( (array) $wpdb->get_results( "SELECT ID, user_login FROM `{$target}users`", ARRAY_A ) as $user ) {
+			$target_users[ (string) $user['user_login'] ] = (int) $user['ID'];
+		}
+		$updates = array();
 		foreach ( $posts as $post ) {
 			$backup_id = (int) $post['post_author'];
-			$login = $map[ $backup_id ] ?? null;
-			$new_id = 0;
-
-			if ( null !== $login ) {
-				$new_id = (int) $wpdb->get_var(
-					$wpdb->prepare( "SELECT ID FROM `{$target}users` WHERE user_login = %s LIMIT 1", $login )
-				);
-			}
-			if ( 0 === $new_id ) {
-				$new_id = $default_author;
+			$login     = $map[ $backup_id ] ?? null;
+			$matched   = null !== $login && isset( $target_users[ $login ] );
+			$new_id    = $matched ? $target_users[ $login ] : (int) $default_author;
+			if ( ! $matched ) {
 				$orphans++;
 			}
 			if ( $new_id > 0 ) {
+				$updates[ $new_id ][] = (int) $post['ID'];
+			}
+		}
+		foreach ( $updates as $new_id => $post_ids ) {
+			foreach ( array_chunk( $post_ids, 500 ) as $chunk ) {
+				$placeholders = implode( ',', array_fill( 0, count( $chunk ), '%d' ) );
+				$params       = array_merge( array( (int) $new_id ), $chunk );
 				$wpdb->query(
-					$wpdb->prepare( "UPDATE `{$target}posts` SET post_author = %d WHERE ID = %d", $new_id, (int) $post['ID'] )
+					$wpdb->prepare(
+						"UPDATE `{$target}posts` SET post_author = %d WHERE ID IN ({$placeholders})",
+						$params
+					)
 				);
-				$remapped++;
+				$remapped += count( $chunk );
 			}
 		}
 
@@ -771,7 +924,10 @@ final class RestoreEngine {
 		$columns = array_values(
 			array_filter(
 				(array) $wpdb->get_col(
-					"SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$table}' ORDER BY ORDINAL_POSITION"
+					$wpdb->prepare(
+						'SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s ORDER BY ORDINAL_POSITION',
+						$table
+					)
 				),
 				function ( $column ) {
 					return preg_match( '/^[A-Za-z0-9_]+$/', (string) $column );
@@ -995,12 +1151,11 @@ final class RestoreEngine {
 			return array( 'error' => __( 'No hay tablas *_old_* para revertir; no se ha borrado ninguna tabla.', 'ariadne-backup-restore' ) );
 		}
 
-		$this->drop_tables_with_prefix( $target );
-		$restored = $this->rename_tables( $old, $target );
-
+		// Si hubo cambio de prefijo, devolver primero wp-config.php al prefijo
+		// original. Si esa escritura falla, no se toca ninguna tabla: el sitio
+		// sigue coherente con las tablas restauradas y se puede reintentar.
 		$config_note = '';
 		if ( ! empty( $state['config_changed'] ) ) {
-			$this->rename_tables( $target, $current );
 			$config = WpConfig::instance()->restore_backup( (string) ( $state['config_backup'] ?? '' ) );
 			if ( is_wp_error( $config ) ) {
 				return array( 'error' => $config->get_error_message() );
@@ -1010,6 +1165,21 @@ final class RestoreEngine {
 				__( 'wp-config.php vuelto al prefijo %1$s.', 'ariadne-backup-restore' ),
 				$current
 			);
+		}
+
+		$old_count = count( $this->tables_with_raw_prefix( $old ) );
+		$this->drop_tables_with_prefix( $target );
+		$restored = $this->rename_tables( $old, $current );
+		if ( $restored !== $old_count ) {
+			$message = sprintf(
+				/* translators: 1: restored tables, 2: expected tables */
+				__( 'Rollback incompleto: se renombraron %1$d de %2$d tablas. Revisa las tablas con prefijo %3$s.', 'ariadne-backup-restore' ),
+				$restored,
+				$old_count,
+				$old
+			);
+			StateStore::instance()->update( $operation_id, array( 'error' => $message ) );
+			return array( 'error' => $message );
 		}
 
 		StateStore::instance()->update(
@@ -1055,7 +1225,7 @@ final class RestoreEngine {
 				continue;
 			}
 			if ( is_dir( $state[ $key ] ) ) {
-				$this->remove_tree( $state[ $key ] );
+				Tools::remove_tree( $state[ $key ] );
 			} elseif ( is_file( $state[ $key ] ) ) {
 				unlink( $state[ $key ] );
 			}
@@ -1096,7 +1266,7 @@ final class RestoreEngine {
 			? $extract_dir
 			: trailingslashit( ariadne_plugin()->private_dir() ) . 'packages/' . $operation_id;
 		if ( is_dir( $dir ) ) {
-			$this->remove_tree( $dir );
+			Tools::remove_tree( $dir );
 		}
 		if ( ! wp_mkdir_p( $dir ) ) {
 			return new \WP_Error( 'ariadne_no_dir', __( 'No se pudo crear el directorio de trabajo del paquete.', 'ariadne-backup-restore' ) );
@@ -1107,11 +1277,11 @@ final class RestoreEngine {
 			if ( true !== $zip->open( $package ) ) {
 				return new \WP_Error( 'ariadne_bad_package', __( 'No se pudo abrir el .wpbk subido.', 'ariadne-backup-restore' ) );
 			}
-			if ( ! $zip->extractTo( $dir ) ) {
-				$zip->close();
-				return new \WP_Error( 'ariadne_bad_extract', __( 'No se pudo extraer el .wpbk subido.', 'ariadne-backup-restore' ) );
-			}
+			$extract = SafeZip::extract( $zip, $dir );
 			$zip->close();
+			if ( is_wp_error( $extract ) ) {
+				return $extract;
+			}
 		} catch ( \Throwable $e ) {
 			return new \WP_Error( 'ariadne_bad_extract', $e->getMessage() );
 		}
@@ -1120,18 +1290,4 @@ final class RestoreEngine {
 		return $dir;
 	}
 
-	/**
-	 * @param string $dir
-	 * @return void
-	 */
-	private function remove_tree( $dir ) {
-		$iterator = new \RecursiveIteratorIterator(
-			new \RecursiveDirectoryIterator( $dir, \FilesystemIterator::SKIP_DOTS ),
-			\RecursiveIteratorIterator::CHILD_FIRST
-		);
-		foreach ( $iterator as $item ) {
-			$item->isDir() ? rmdir( $item->getPathname() ) : unlink( $item->getPathname() );
-		}
-		rmdir( $dir );
-	}
 }

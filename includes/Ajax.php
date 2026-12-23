@@ -62,7 +62,7 @@ final class Ajax {
 		$state     = StateStore::instance()->get( $operation );
 		if ( '' !== $token && null !== $state && ! empty( $state['token'] ) && hash_equals( (string) $state['token'], $token ) ) {
 			$expires = (int) ( $state['token_expires'] ?? 0 );
-			if ( 0 === $expires || $expires > time() ) {
+			if ( $expires > time() ) {
 				return;
 			}
 		}
@@ -123,7 +123,7 @@ final class Ajax {
 		header( 'Content-Type: ' . $content_type );
 		header( 'Content-Disposition: attachment; filename="' . str_replace( array( '"', "\r", "\n" ), '', (string) $filename ) . '"' );
 		header( 'Content-Transfer-Encoding: binary' );
-		header( 'Cache-Control: public, must-revalidate, max-age=0' );
+		header( 'Cache-Control: private, no-store, no-cache, must-revalidate' );
 
 		$start   = 0;
 		$end     = $size - 1;
@@ -207,7 +207,7 @@ final class Ajax {
 		header( 'Content-Type: ' . $content_type );
 		header( 'Content-Disposition: attachment; filename="' . $filename . '"' );
 		header( 'Content-Transfer-Encoding: binary' );
-		header( 'Cache-Control: public, must-revalidate, max-age=0' );
+		header( 'Cache-Control: private, no-store, no-cache, must-revalidate' );
 		echo $content; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- descarga de texto generado por el plugin.
 		exit;
 	}
@@ -361,7 +361,9 @@ final class Ajax {
 			wp_die( esc_html__( 'Paquete no encontrado.', 'ariadne-backup-restore' ) );
 		}
 
-		$filename = sanitize_file_name( (string) ( $_REQUEST['filename'] ?? ( $state['filename'] ?? basename( $package ) ) ) );
+		// El nombre de la cabecera sale siempre del estado del servidor, no
+		// de la URL; el parámetro `filename` solo se conserva por compatibilidad.
+		$filename = sanitize_file_name( (string) ( $state['filename'] ?? basename( $package ) ) );
 		if ( '' === $filename ) {
 			$filename = basename( $package );
 		}
@@ -815,7 +817,7 @@ final class Ajax {
 
 		$extract_dir = ariadne_plugin()->private_dir() . '/packages/' . $operation;
 		if ( is_dir( $extract_dir ) ) {
-			$this->remove_tree( $extract_dir );
+			Tools::remove_tree( $extract_dir );
 		}
 		if ( ! wp_mkdir_p( $extract_dir ) ) {
 			wp_send_json_error( array( 'message' => __( 'No se pudo crear el directorio de trabajo del paquete.', 'ariadne-backup-restore' ) ) );
@@ -829,11 +831,11 @@ final class Ajax {
 			if ( true !== $zip->open( $package ) ) {
 				throw new \RuntimeException( __( 'No se pudo abrir el .wpbk.', 'ariadne-backup-restore' ) );
 			}
-			if ( ! $zip->extractTo( $extract_dir ) ) {
-				$zip->close();
-				throw new \RuntimeException( __( 'No se pudo extraer el .wpbk.', 'ariadne-backup-restore' ) );
-			}
+			$extract = SafeZip::extract( $zip, $extract_dir );
 			$zip->close();
+			if ( is_wp_error( $extract ) ) {
+				throw new \RuntimeException( $extract->get_error_message() );
+			}
 
 			$check = RestoreEngine::instance()->preflight( $extract_dir, $prefix, $verify_integrity );
 			if ( is_wp_error( $check ) ) {
@@ -916,7 +918,7 @@ final class Ajax {
 			);
 		} catch ( \Throwable $e ) {
 			if ( is_dir( $extract_dir ) ) {
-				$this->remove_tree( $extract_dir );
+				Tools::remove_tree( $extract_dir );
 			}
 			wp_send_json_error( array( 'message' => $e->getMessage() ) );
 		}
@@ -929,32 +931,38 @@ final class Ajax {
 		$phase     = sanitize_key( wp_unslash( $_POST['phase'] ?? 'init' ) );
 
 		$previous = $this->restore_state( $operation );
-		$options = array(
-			'prefix_target'  => sanitize_key( wp_unslash( $_POST['prefix_target'] ?? '' ) ),
-			'sync_config'    => ! empty( $_POST['sync_config'] ),
-			'user_strategy'  => sanitize_key( wp_unslash( $_POST['user_strategy'] ?? 'replace' ) ),
-			'default_author' => absint( $_POST['default_author'] ?? 0 ),
-			'preserve'       => ! empty( $_POST['preserve'] ),
-			'rewrite'        => ! empty( $_POST['rewrite'] ),
-			'dry_run'        => ! empty( $_POST['dry_run'] ),
-		);
-
 		$stored_options = (array) ( $previous['options'] ?? array() );
-		$rewrite = ! empty( $_POST['rewrite'] );
-		if ( ! $rewrite ) {
-			$options['url_pairs'] = array();
-		} else {
-			$raw_pairs = sanitize_textarea_field( wp_unslash( $_POST['url_pairs'] ?? '' ) );
-			if ( '' !== trim( $raw_pairs ) ) {
-				$options['url_pairs'] = UrlRewriter::instance()->normalize( (array) preg_split( '/\r?\n/', $raw_pairs ) );
+
+		// Con la sesión administrativa sustituida por la importación de
+		// usuarios, el bucle sigue con el token de la operación. En esa ruta
+		// no se aceptan opciones nuevas del POST: se usan exactamente las
+		// guardadas durante el preflight/los primeros lotes.
+		if ( current_user_can( 'bk_manage_backups' ) ) {
+			$options = array(
+				'prefix_target'  => sanitize_key( wp_unslash( $_POST['prefix_target'] ?? '' ) ),
+				'sync_config'    => ! empty( $_POST['sync_config'] ),
+				'user_strategy'  => sanitize_key( wp_unslash( $_POST['user_strategy'] ?? 'replace' ) ),
+				'default_author' => absint( $_POST['default_author'] ?? 0 ),
+				'preserve'       => ! empty( $_POST['preserve'] ),
+				'rewrite'        => ! empty( $_POST['rewrite'] ),
+				'dry_run'        => ! empty( $_POST['dry_run'] ),
+			);
+			$rewrite = ! empty( $_POST['rewrite'] );
+			if ( ! $rewrite ) {
+				$options['url_pairs'] = array();
 			} else {
-				$options['url_pairs'] = (array) ( $stored_options['url_pairs'] ?? array() );
+				$raw_pairs = sanitize_textarea_field( wp_unslash( $_POST['url_pairs'] ?? '' ) );
+				if ( '' !== trim( $raw_pairs ) ) {
+					$options['url_pairs'] = UrlRewriter::instance()->normalize( (array) preg_split( '/\r?\n/', $raw_pairs ) );
+				} else {
+					$options['url_pairs'] = (array) ( $stored_options['url_pairs'] ?? array() );
+				}
 			}
+			$options = array_merge( $stored_options, $options );
+			StateStore::instance()->update( $operation, array( 'options' => $options ) );
+		} else {
+			$options = $stored_options;
 		}
-
-		$options = array_merge( $stored_options, $options );
-
-		StateStore::instance()->update( $operation, array( 'options' => $options ) );
 
 		try {
 			$result = RestoreEngine::instance()->execute_phase( $operation, $phase, $options );
@@ -1107,6 +1115,9 @@ final class Ajax {
 		}
 
 		$profile = sanitize_key( (string) ( $_REQUEST['profile'] ?? 'sitio_pequeno' ) );
+		if ( ! array_key_exists( $profile, SystemInfo::instance()->profiles() ) ) {
+			wp_die( esc_html__( 'Perfil de configuración no válido.', 'ariadne-backup-restore' ), '', array( 'response' => 400 ) );
+		}
 		$content = SystemInfo::instance()->user_ini( $profile );
 
 		$this->stream_text( $content, 'user.ini.txt', 'text/plain; charset=utf-8' );
@@ -1121,18 +1132,4 @@ final class Ajax {
 		wp_send_json_success( PrefixMapper::instance()->preview( $old, $new ) );
 	}
 
-	/**
-	 * @param string $dir
-	 * @return void
-	 */
-	private function remove_tree( $dir ) {
-		$iterator = new \RecursiveIteratorIterator(
-			new \RecursiveDirectoryIterator( $dir, \FilesystemIterator::SKIP_DOTS ),
-			\RecursiveIteratorIterator::CHILD_FIRST
-		);
-		foreach ( $iterator as $item ) {
-			$item->isDir() ? rmdir( $item->getPathname() ) : unlink( $item->getPathname() );
-		}
-		rmdir( $dir );
-	}
 }

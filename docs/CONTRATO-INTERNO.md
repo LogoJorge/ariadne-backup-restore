@@ -31,7 +31,10 @@
 6. `.maintenance` se activa solo durante el lote y se retira antes de responder; si no, `admin-ajax.php` devuelve 503 y el bucle se frena.
 7. `rollback` comprueba primero que existen las tablas `old_` y solo entonces borra las `target`; devuelve también el `wp-config.php` original si se cambió. Después de revertir, **Limpiar** queda desactivado: las `old_` son la única copia.
 8. `cleanup` borra el `.wpbk` solo si `package_owned = 1` (subida nueva). Los paquetes detectados (`package_owned = 0`) son compartidos: nunca se borran al limpiar.
-9. Las descargas por `admin-post.php` solo sirven para paquetes creados por el plugin dentro de `ariadne-private/`; se valida con `realpath()`. `stream_file()` soporta `Range`/`206` y `416`, y las URLs temporales firmadas (HMAC-SHA256 de `id|filename|expires` con `wp_salt('auth')`, caducidad 24 h) se validan en `ariadne_download_package`; `admin_post_nopriv_ariadne_download_package` existe solo para ese caso.
+9. Las descargas por `admin-post.php` solo sirven para paquetes creados por el plugin dentro de `ariadne-private/`; se valida con `realpath()`. `stream_file()` soporta `Range`/`206` y `416`, responde con `Cache-Control: private, no-store, no-cache, must-revalidate` y toma el nombre de archivo del estado, no de `$_REQUEST`. Las URLs temporales firmadas (HMAC-SHA256 de `id|filename|expires` con `wp_salt('auth')`, caducidad 24 h) se validan en `ariadne_download_package`; `admin_post_nopriv_ariadne_download_package` existe solo para ese caso.
+10. Todo `.wpbk` se extrae con `SafeZip::extract()`: rechaza entradas con `..`, rutas absolutas, NUL o enlaces simbólicos antes de `ZipArchive::extractTo()`.
+11. Después del preflight, el bucle de restauración sigue con el token de operación (sin sesión) y no acepta opciones del POST: usa exactamente `state['options']` guardadas. El token sin sesión exige `token_expires` futuro.
+12. `import_sql_chunk()` descomprime una vez a `.sql` plano temporal, lee por `fseek()` y borra el plano al llegar a EOF; `split_statements()` soporta comentarios, comillas dobles escapadas y sentencias >2 MB (error explícito a partir de 64 MB). Nunca se marca `done` si quedan bytes sin ejecutar.
 
 ## 4. Paquetes `.wpbk`
 
@@ -68,9 +71,9 @@
 
 ## 7. Checklist antes de publicar una revisión
 
-1. `php -l` en todo `includes/` y `node --check` en `assets/js/admin.js`.
+1. `php -l` en todo `includes/` y `node --check` en `assets/js/admin.js` (también corre en `.github/workflows/ci.yml`).
 2. Subir la versión en `ariadne-backup-restore.php` (cabecera **y** `ARIADNE_VERSION`).
-3. Actualizar `README.md` y `LEEME-DEPLOY.md`.
-4. Regenerar el ZIP desde la carpeta raíz del proyecto, excluyendo los propios `*.zip` y `*.sha256`, y generar su `.sha256`. Así el paquete no se traga las revisiones anteriores.
+3. Actualizar `README.md`, `LEEME-DEPLOY.md`, `CHANGELOG.md` y `docs/FUNCIONALIDADES.md`.
+4. Regenerar el ZIP desde una carpeta temporal limpia con solo el plugin (`ariadne-backup-restore.php`, `uninstall.php`, `includes/`, `assets/`, `languages/`, `README.md`, `CHANGELOG.md`, `LEEME-DEPLOY.md`, `LICENSE`), excluyendo `.git/`, `.github/`, `docs/`, `CONTRIBUTING.md`, `.gitignore`, `estado/` y los propios `*.zip`/`*.sha256`; generar su `.sha256`.
 5. Probar los endpoints nuevos contra el sitio local con WP-CLI o el navegador; **no modificar producción** desde el agente.
 6. Cerrar las pestañas del navegador que apunten a `localhost` antes de entregar, para que el operador no abra la restauración en el sitio equivocado.

@@ -1,7 +1,7 @@
 # Ariadne Backup & Restore
 
 Plugin independiente de WordPress para crear y restaurar copias de seguridad
-mediante un único archivo `.wpbk`. Versión actual: **0.2.0**.
+mediante un único archivo `.wpbk`. Versión actual: **0.2.1**.
 
 **Distribución:** [código fuente](https://github.com/LogoJorge/ariadne-backup-restore)
 · [versiones y ZIP instalables](https://github.com/LogoJorge/ariadne-backup-restore/releases)
@@ -156,6 +156,7 @@ ariadne-backup-restore/                 ← raíz única del proyecto
     ├── Checksums.php
     ├── Manifest.php
     ├── PrefixMapper.php
+    ├── SafeZip.php
     ├── UrlRewriter.php
     ├── BackupEngine.php
     ├── RestoreEngine.php
@@ -179,6 +180,13 @@ ariadne-backup-restore/                 ← raíz única del proyecto
 - **Correcciones 0.1.4 (auditoría del flujo):** el manifiesto guarda `source_admin_url`, se generan pares para `home` y `siteurl` con/sin barra final y ordenados por longitud; los pares también se calculan en `preflight`; «Reanudar» lee la fase guardada; las operaciones distinguen `export` de `restore` y el id lo genera el servidor; la sincronización de `wp-config.php` pasa a justo antes del SQL; `rollback` comprueba primero las tablas `old_`; `cleanup` no borra paquetes compartidos; la cabecera muestra `home` y `siteurl` y avisa si difieren; los enlaces de descarga tienen fallback PHP y Ajustes usa Post-Redirect-Get. Los paquetes detectados muestran icono de checksum y **Borrar este backup**.
 - **Novedad 0.1.5 (comprobación no restrictiva):** la verificación SHA-256 ya no se calcula al subir, al listar paquetes ni en el `preflight` normal; solo se ejecuta si se marca «Verificación SHA-256 completa (opcional)», y aunque falle se convierte en aviso, nunca en bloqueo. En su lugar, **Analizar archivo** comprueba siempre la longitud del `.wpbk` frente al tamaño registrado y calcula el espacio libre (cuota real declarada en Ajustes o, si no hay, `disk_free_space()`), estimando `3 × tamaño del paquete + 128 MB` para extracción, copia de archivos y margen. Ambos resultados se muestran como avisos y **Iniciar restauración sigue habilitado**. El icono de los paquetes detectados muestra ahora tres estados: correcto, incorrecto o «SHA-256 no verificado».
 - **Novedad 0.1.6:** el log de progreso baja automáticamente al final cada vez que se añade una línea (fases de restauración, limpieza, avisos y errores). Con 260 px de altura fija, antes las líneas nuevas quedaban fuera del área visible y parecía que el script se había detenido.
+- **Novedad 0.2.1 (restauración fiable y endurecimiento):**
+  - `RestoreEngine::import_sql_chunk()` descomprime `database.sql.gz` una vez a un `.sql` plano temporal y usa `fseek()` O(1) por lote (elimina el `gzseek()` O(n²) en restores grandes); el `.sql` se borra al terminar.
+  - El separador de sentencias respeta comentarios `--`/`#`/`/* */`, comillas dobles `''`/`""`/backticks escapados y `\`; si una sentencia supera los 2 MB se siguen leyendo bloques hasta completarla (límite explícito de 64 MB con error, nunca truncado silencioso); `done` se decide por EOF real.
+  - `SafeZip` valida todas las entradas antes de `extractTo()`: rechaza `../`, rutas absolutas Unix/Windows, NUL y symlinks. Se usa en el preflight y en `ensure_package_dir()`.
+  - Endurecimiento: el token sin sesión exige `token_expires` futuro y no puede sobrescribir opciones por POST (usa las guardadas); descargas con `Cache-Control: private, no-store, no-cache, must-revalidate` y nombre tomado del estado; perfil de `.user.ini` validado; `.htaccess` con Apache 2.2/2.4; `uninstall.php` limpia capacidad y opción.
+  - Integridad: fase `prefix` consulta `{$target}options`; `rollback()` restaura `wp-config.php` antes de tocar tablas y verifica el número de tablas renombradas; `keep` reasigna autores por lotes; `UrlRewriter` cubre URLs con barras escapadas (`https:\/\/...`); `INFORMATION_SCHEMA` usa `prepare()`.
+  - Higiene: `Tools::remove_tree()` centralizado, cabecera `GPL-2.0-or-later`, `LICENSE` con texto GPL estándar, `languages/ariadne-backup-restore.pot`, CI de GitHub Actions y ZIP instalable sin `.github/`, `docs/` ni plantillas de repositorio.
 - **Novedad 0.2.0 (bases grandes y descargas reanudables):**
   - `DatabaseExporter` lee cada tabla por bloques de 500 filas: usa la clave primaria cuando hay una sola columna (`WHERE pk > ? ORDER BY pk LIMIT N`) y `LIMIT/OFFSET` como respaldo. Las vistas del prefijo se omiten y se cuentan en `stats.views_skipped`. En una base con ~76.000 filas de `postmeta` (~156 MB) el pico medido fue ~148 MB y el SQL se reimportó con los mismos conteos en una BD temporal.
   - Se corrige el escape de valores con `%` (por ejemplo `post_name` con percent-encoding o URLs codificadas): se restaura el `%` que `wpdb::prepare()` sustituye por un hash temporal, porque el SQL se escribe directo al archivo y no pasa por el filtro `query` de WordPress.

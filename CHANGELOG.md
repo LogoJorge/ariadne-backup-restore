@@ -4,6 +4,22 @@ Formato: versión → fecha → qué cambió y qué fichas del catálogo afecta.
 El SHA-256 se distribuye en el archivo `.sha256` junto al ZIP; no se copia en este registro porque el changelog también forma parte del paquete.
 Los ID `F-NN` remiten a `docs/FUNCIONALIDADES.md`.
 
+## 0.2.1 — 2026-12-22
+
+**Importación SQL fiable, extracción segura y endurecimiento de restauración/descargas.**
+
+- Importador SQL: `ensure_plain_sql()` descomprime una sola vez a `.sql` plano y usa `fseek()` por lote; se elimina el coste O(n²) de `gzseek()`. El archivo plano se borra al completar el SQL.
+- `split_statements()` respeta comentarios `--`, `#` y `/* ... */`, comillas escapadas `''`, `""`, backticks dobles y `\\`; si no hay sentencia completa en 2 MB sigue leyendo hasta completarla (tope de seguridad de 64 MB con error explícito). `done` depende de EOF, no del tamaño del último bloque; se ejecuta el resto final sin punto y coma si existe.
+- `SafeZip` valida entradas antes de extraer: rutas `../`, absolutas, NUL y symlinks; usado en `Ajax::ariadne_preflight` y `RestoreEngine::ensure_package_dir`.
+- Token sin sesión (`wp_ajax_nopriv_ariadne_step`): exige `token_expires` futuro y usa solo las opciones guardadas (no acepta `prefix_target`, `user_strategy`, `dry_run`, etc. por POST). `ariadne_step` con sesión admin mantiene el flujo actual.
+- Descargas: `Cache-Control: private, no-store, no-cache, must-revalidate`; nombre de archivo desde el estado (se ignora `$_REQUEST['filename']`); firma temporal sigue cubriendo `id|filename|expires`.
+- Restauración: fase `prefix` consulta `{$target}options`; `rollback()` restaura primero `wp-config.php` y verifica que se renombraron todas las tablas; estrategia `keep` agrupa los `UPDATE` por autor en lotes de 500.
+- `UrlRewriter`: añade pares con barras escapadas (`https:\/\/...`) y su variante con barra final.
+- `DatabaseExporter` y `RestoreEngine`: consultas a `INFORMATION_SCHEMA.COLUMNS` con `$wpdb->prepare()`.
+- Endurecimiento: `.htaccess` del directorio privado con `Require all denied` + fallback Apache 2.2; `ariadne_download_user_ini()` valida el perfil; `uninstall.php` retira la capacidad `bk_manage_backups` y la opción `ariadne_account_free_gb`.
+- Higiene: `Tools::remove_tree()` centralizado; cabecera `GPL-2.0-or-later`; `LICENSE` con texto GPL estándar; `languages/ariadne-backup-restore.pot`; workflow CI (PHP lint + JS check) y plantilla de PR; ZIP sin archivos internos del repositorio.
+- Verificado en localhost: sentencia SQL de 2,5 MB con comentarios `;` y `''` importada completa y `.sql` plano borrado; `SafeZip` rechaza traversal/absoluto/symlink y acepta ZIP normal; `UrlRewriter` reescribe JSON escapado; descarga firmada con `Range` 206 y `Cache-Control` privado; `php -l` y `node --check` OK.
+
 ## 0.2.0 — 2026-12-22
 
 **Exportación SQL por bloques y descarga reanudable/multihilo (F-05, F-22).**

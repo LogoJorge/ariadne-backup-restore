@@ -200,7 +200,7 @@ final class PackageBuilder {
 					}
 					$this->add_tree_to_zip( $zip, $stage, '' );
 					$zip->close();
-					$this->remove_tree( $stage );
+					Tools::remove_tree( $stage );
 
 					// El ZIP temporal se promueve a la ranura diaria. El
 					// paquete anterior pasa a .bak (una sola retención).
@@ -228,7 +228,7 @@ final class PackageBuilder {
 		} catch ( \Throwable $e ) {
 			// No dejamos restos a medias que luego se confundan con paquetes
 			// válidos. El estado se conserva para el log y el diagnóstico.
-			$this->remove_tree( $stage );
+			Tools::remove_tree( $stage );
 			$partial_zip = ariadne_plugin()->private_dir() . '/packages/' . $operation_id . '.wpbk';
 			if ( is_file( $partial_zip ) ) {
 				@unlink( $partial_zip );
@@ -473,7 +473,7 @@ final class PackageBuilder {
 				continue;
 			}
 			$counts['freed_bytes'] += $this->dir_size( $dir );
-			$this->remove_tree( $dir );
+			Tools::remove_tree( $dir );
 			++$counts['stages'];
 		}
 
@@ -557,21 +557,4 @@ final class PackageBuilder {
 		}
 	}
 
-	/**
-	 * @param string $dir
-	 * @return void
-	 */
-	private function remove_tree( $dir ) {
-		if ( ! is_dir( $dir ) ) {
-			return;
-		}
-		$iterator = new \RecursiveIteratorIterator(
-			new \RecursiveDirectoryIterator( $dir, \FilesystemIterator::SKIP_DOTS ),
-			\RecursiveIteratorIterator::CHILD_FIRST
-		);
-		foreach ( $iterator as $item ) {
-			$item->isDir() ? rmdir( $item->getPathname() ) : unlink( $item->getPathname() );
-		}
-		rmdir( $dir );
-	}
 }

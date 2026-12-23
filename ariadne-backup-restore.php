@@ -2,10 +2,10 @@
 /**
  * Plugin Name: Ariadne Backup & Restore
  * Description: Backup y restauración completos desde el backend de WordPress, con un único archivo .wpbk, prefijo refactorizable y rollback.
- * Version: 0.2.0
+ * Version: 0.2.1
  * Requires at least: 6.0
  * Author: Ariadne
- * License: GPL-2.0 or later
+ * License: GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: ariadne-backup-restore
  */
@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ARIADNE_VERSION', '0.2.0' );
+define( 'ARIADNE_VERSION', '0.2.1' );
 define( 'ARIADNE_FILE', __FILE__ );
 define( 'ARIADNE_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ARIADNE_URL', plugin_dir_url( __FILE__ ) );

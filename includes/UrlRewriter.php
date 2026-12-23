@@ -79,6 +79,14 @@ final class UrlRewriter {
 			// sitio de origen y WordPress redirige allí. Se añaden las dos.
 			$addpair( $from, $to );
 			$addpair( $from . '/', $to . '/' );
+			// JSON de Gutenberg/Elementor y metadatos guardan las barras
+			// escapadas: https:\/\/dominio\/ruta. Se añaden esas variantes.
+			$escaped_from = str_replace( '/', '\\/', $from );
+			$escaped_to   = str_replace( '/', '\\/', $to );
+			if ( $escaped_from !== $from ) {
+				$addpair( $escaped_from, $escaped_to );
+				$addpair( $escaped_from . '\\/', $escaped_to . '\\/' );
+			}
 		}
 
 		// Las cadenas más largas primero: si una URL es prefijo de otra

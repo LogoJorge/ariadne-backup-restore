@@ -77,7 +77,12 @@ final class DatabaseExporter {
 			gzwrite( $gz, 'DROP TABLE IF EXISTS `' . $neutral . "`;\n" );
 			gzwrite( $gz, $ddl . ";\n\n" );
 
-			$columns = $wpdb->get_col( "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$table}' ORDER BY ORDINAL_POSITION" );
+			$columns = $wpdb->get_col(
+				$wpdb->prepare(
+					'SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s ORDER BY ORDINAL_POSITION',
+					$table
+				)
+			);
 			if ( empty( $columns ) ) {
 				continue;
 			}
